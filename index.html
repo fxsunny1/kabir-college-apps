@@ -211,8 +211,6 @@ function byEffortDesc(a,b){ return b.effortScore - a.effortScore || a.name.local
 function groupsFor(view){
   if (view === "date"){
     const groups = [];
-    const applied = SCHOOLS.filter(s => s.applied).sort(byEffortDesc);
-    if (applied.length) groups.push({title:"Applied / Submitted", schools:applied});
     const dates = [...new Set(SCHOOLS.filter(s => !s.applied && s.due).map(s => s.due))].sort();
     dates.forEach(d => {
       const list = SCHOOLS.filter(s => !s.applied && s.due === d).sort(byEffortDesc);
@@ -220,13 +218,15 @@ function groupsFor(view){
     });
     const noDue = SCHOOLS.filter(s => !s.applied && !s.due).sort(byEffortDesc);
     if (noDue.length) groups.push({title:"No due date", schools:noDue});
+    const applied = SCHOOLS.filter(s => s.applied).sort(byEffortDesc);
+    if (applied.length) groups.push({title:"Applied / Submitted", schools:applied});
     return groups;
   }
   if (view === "tag"){
     const order = ["Unlikely","Reach","Foundation",null];
     return order.map(tag => {
       const list = SCHOOLS.filter(s => s.tag === tag).sort((a,b) => {
-        if (a.applied !== b.applied) return a.applied ? -1 : 1;
+        if (a.applied !== b.applied) return a.applied ? 1 : -1;
         if (!a.applied && !b.applied){
           if (a.due !== b.due) return (a.due || "9999") < (b.due || "9999") ? -1 : 1;
           return byEffortDesc(a,b);
