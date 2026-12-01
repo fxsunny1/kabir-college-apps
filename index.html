@@ -41,10 +41,24 @@
     padding:12px 14px;box-shadow:var(--shadow);margin-bottom:12px}
   .summary .big{font-size:1.05rem;font-weight:600}
   .summary .next{color:var(--muted);margin-top:2px;font-size:.93rem}
-  .namebar{display:flex;align-items:center;gap:8px;margin:10px 0 14px;flex-wrap:wrap}
-  .namebar label{font-size:.9rem;color:var(--muted)}
-  .namebar input{flex:1;min-width:140px;padding:9px 11px;border:1px solid var(--border);border-radius:9px;
-    background:var(--surface);color:var(--text);font-size:1rem}
+  .gate{position:fixed;inset:0;background:var(--bg);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px}
+  .gate.hidden{display:none}
+  body.gated{overflow:hidden}
+  .gate-box{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);
+    padding:26px 22px;max-width:360px;width:100%;text-align:center}
+  .gate-box h1{font-size:1.35rem;margin:0 0 6px}
+  .gate-box p{color:var(--muted);margin:0 0 16px;font-size:.95rem}
+  .gate-form{display:flex;gap:8px}
+  .gate-form input{flex:1;min-width:0;padding:11px 12px;border:1px solid var(--border);border-radius:9px;
+    background:var(--surface);color:var(--text);font-size:1.05rem;text-align:center;letter-spacing:.08em}
+  .gate-form button{border:0;border-radius:9px;background:var(--accent);color:var(--accent-text);
+    padding:11px 18px;font-size:1rem;font-weight:700;cursor:pointer}
+  .gate-form button:disabled,.gate-form input:disabled{opacity:.55;cursor:default}
+  .gate-note{color:var(--amber-text);font-size:.9rem;min-height:1.2em;margin:12px 0 0}
+  .identity-line{margin-top:10px}
+  .identity-line button{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;
+    padding:4px 12px;font-size:.8rem;font-weight:600;cursor:pointer;margin-left:4px}
+  .guest-note{color:var(--amber-text)}
   .offline{display:none;background:var(--amber-bg);color:var(--amber-text);border-radius:9px;
     padding:8px 12px;font-size:.9rem;margin-bottom:12px}
   .offline.show{display:block}
@@ -76,6 +90,7 @@
   .status-in_review{background:var(--blue-bg);color:var(--blue-text)}
   .status-complete{background:var(--green-bg);color:var(--green-text)}
   .status-skipped{background:var(--violet-bg);color:var(--violet-text)}
+  .status-btn.readonly,.status-btn:disabled{opacity:.55;cursor:default}
   .piece-status{margin-left:auto;margin-right:0;padding:5px 11px;font-size:.78rem}
   .chip.done{background:var(--green-bg);color:var(--green-text)}
   .detail{display:none;border-top:1px solid var(--border);padding:14px 14px 16px}
@@ -117,10 +132,6 @@
       <div class="next" id="nextDeadline"></div>
     </div>
     <div class="offline" id="offlineNotice">Offline — showing saved defaults. Status changes won't sync until the connection is back.</div>
-    <div class="namebar">
-      <label for="nameInput">I am:</label>
-      <input id="nameInput" type="text" placeholder="Your name (shown when you update a status)" autocomplete="name">
-    </div>
     <nav class="tabs" id="viewTabs" aria-label="Views">
       <button type="button" data-view="date" class="active">By due date</button>
       <button type="button" data-view="tag">By tag</button>
@@ -128,7 +139,22 @@
     </nav>
   </header>
   <main id="app"></main>
-  <footer>Tap a school to see its essays, supplements and watch-outs. Tap a status pill to advance it: Not started → Draft → In review → Complete. Each item inside a school has its own pill — optional items can also be marked Skipped, which counts as done.</footer>
+  <footer>
+    <div>Tap a school to see its essays, supplements and watch-outs. Tap a status pill to advance it: Not started → Draft → In review → Complete. Each item inside a school has its own pill — optional items can also be marked Skipped, which counts as done.</div>
+    <div class="identity-line">Viewing as <strong id="identityName">…</strong><span id="identityRole"></span><button type="button" id="switchUserBtn">Switch user</button></div>
+    <div class="guest-note" id="guestNote" style="display:none">Read-only — statuses can't be changed in guest mode.</div>
+  </footer>
+</div>
+<div id="gate" class="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+  <div class="gate-box">
+    <h1 id="gateTitle">Kabir's College Applications</h1>
+    <p>Enter your access code</p>
+    <form class="gate-form" id="gateForm">
+      <input id="gateInput" type="text" placeholder="Access code" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Access code">
+      <button type="submit" id="gateSubmit">Enter</button>
+    </form>
+    <p class="gate-note" id="gateNote"></p>
+  </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -151,6 +177,77 @@ let pieceRows = {};       // "school_id|piece_idx" -> {status, updated_at, updat
 let expanded = new Set(); // school ids with open accordions (persists across views)
 let currentView = "date";
 let sb = null;
+
+/* ---------- identity / access-code gate ---------- */
+const CODE_MAP = {
+  ks: {name: "Kabir", role: "editor"},
+  rs: {name: "Ritz", role: "editor"},
+  ss: {name: "Sunny", role: "editor"},
+  xx: {name: "Guest", role: "readonly"}
+};
+function loadIdentity(){
+  try {
+    const raw = localStorage.getItem("tracker-identity");
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (o && typeof o.name === "string" && (o.role === "editor" || o.role === "readonly")){
+      return {name: o.name, role: o.role};
+    }
+  } catch (e) { /* corrupted storage -> treat as signed out */ }
+  return null;
+}
+let identity = loadIdentity();
+function isReadonly(){ return !identity || identity.role === "readonly"; }
+function storeIdentity(){
+  try { localStorage.setItem("tracker-identity", JSON.stringify(identity)); } catch (e) {}
+}
+function renderIdentity(){
+  const nameEl = document.getElementById("identityName");
+  const roleEl = document.getElementById("identityRole");
+  const noteEl = document.getElementById("guestNote");
+  if (nameEl) nameEl.textContent = identity ? identity.name : "—";
+  if (roleEl) roleEl.textContent = (identity && identity.role === "readonly") ? " · read-only" : "";
+  if (noteEl) noteEl.style.display = (identity && identity.role === "readonly") ? "" : "none";
+}
+function showGate(){
+  const g = document.getElementById("gate");
+  g.classList.remove("hidden");
+  document.body.classList.add("gated");
+  const input = document.getElementById("gateInput");
+  input.value = "";
+  setTimeout(() => { try { input.focus(); } catch (e) {} }, 50);
+}
+function hideGate(){
+  document.getElementById("gate").classList.add("hidden");
+  document.body.classList.remove("gated");
+}
+function submitCode(){
+  const input = document.getElementById("gateInput");
+  const code = input.value.trim().toLowerCase();
+  if (!code) return;
+  const hit = CODE_MAP[code];
+  if (hit){
+    identity = {name: hit.name, role: hit.role};
+    storeIdentity();
+    hideGate();
+    renderIdentity();
+    render();
+    return;
+  }
+  identity = {name: "Guest", role: "readonly"};
+  storeIdentity();
+  document.getElementById("gateNote").textContent = "Code not recognized — continuing as Guest (read-only)";
+  input.disabled = true;
+  document.getElementById("gateSubmit").disabled = true;
+  setTimeout(() => {
+    input.disabled = false;
+    document.getElementById("gateSubmit").disabled = false;
+    document.getElementById("gateNote").textContent = "";
+    hideGate();
+    renderIdentity();
+    render();
+  }, 1500);
+}
 
 function esc(v){
   return String(v == null ? "" : v)
@@ -178,8 +275,7 @@ function progressOf(s){
   return {done: done, total: s.pieces.length};
 }
 function myName(){
-  const v = document.getElementById("nameInput").value.trim();
-  return v ? v : null;
+  return identity ? identity.name : null;
 }
 let toastTimer = null;
 function toast(msg){
@@ -255,7 +351,7 @@ function pieceHtml(s, p, idx){
   h += '<span class="kind">' + esc(KIND_LABEL[p.kind] || p.kind) + '</span>';
   h += p.required ? '<span class="req">Required</span>' : '<span class="opt">Optional</span>';
   if (p.limit) h += '<span class="limit">' + esc(p.limit) + '</span>';
-  h += '<button type="button" class="status-btn piece-status status-' + pst + '" data-piece-status="' + esc(s.id) + '" data-piece-idx="' + idx + '" aria-label="Status for ' + esc(p.title) + ' at ' + esc(s.name) + ': ' + STATUS_LABEL[pst] + '. Tap to change.">' + STATUS_LABEL[pst] + '</button>';
+  h += '<button type="button" class="status-btn piece-status status-' + pst + (isReadonly() ? ' readonly' : '') + '" data-piece-status="' + esc(s.id) + '" data-piece-idx="' + idx + '"' + (isReadonly() ? ' disabled' : '') + ' aria-label="Status for ' + esc(p.title) + ' at ' + esc(s.name) + ': ' + STATUS_LABEL[pst] + '. Tap to change.">' + STATUS_LABEL[pst] + '</button>';
   h += '</div><div class="piece-title">' + esc(p.title) + '</div>';
   if (p.prompt) h += '<p class="prompt">' + esc(p.prompt) + '</p>';
   if (p.notes) h += '<p class="notes">' + esc(p.notes) + '</p>';
@@ -299,7 +395,7 @@ function cardHtml(s){
     + '<span class="chev">▸</span>'
     + '<span class="head-main"><span class="school-name">' + esc(s.name) + ' ' + tagBadge(s) + '</span>'
     + '<span class="head-sub">' + esc(sub) + '</span></span></button>'
-    + '<button type="button" class="status-btn status-' + st + '" data-status="' + esc(s.id) + '" aria-label="Status for ' + esc(s.name) + ': ' + STATUS_LABEL[st] + '. Tap to change.">' + STATUS_LABEL[st] + '</button>'
+    + '<button type="button" class="status-btn status-' + st + (isReadonly() ? ' readonly' : '') + '" data-status="' + esc(s.id) + '"' + (isReadonly() ? ' disabled' : '') + ' aria-label="Status for ' + esc(s.name) + ': ' + STATUS_LABEL[st] + '. Tap to change.">' + STATUS_LABEL[st] + '</button>'
     + '</div>'
     + '<div class="detail">' + (open ? detailHtml(s) : "") + '</div>'
     + '</section>';
@@ -315,6 +411,7 @@ function render(){
 
 /* ---------- status changes ---------- */
 async function cycleStatus(id){
+  if (isReadonly()) return;
   const s = byId[id];
   if (!s) return;
   const prevRow = rows[id] ? {...rows[id]} : null;
@@ -338,6 +435,7 @@ async function cycleStatus(id){
   }
 }
 async function cyclePieceStatus(id, idx){
+  if (isReadonly()) return;
   const s = byId[id];
   if (!s || !s.pieces[idx]) return;
   const key = pieceKey(id, idx);
@@ -459,10 +557,21 @@ document.getElementById("viewTabs").addEventListener("click", e => {
   document.querySelectorAll("#viewTabs button").forEach(b => b.classList.toggle("active", b === btn));
   render();
 });
-const nameInput = document.getElementById("nameInput");
-nameInput.value = localStorage.getItem("tracker-name") || "";
-nameInput.addEventListener("input", () => localStorage.setItem("tracker-name", nameInput.value));
+document.getElementById("gateForm").addEventListener("submit", e => {
+  e.preventDefault();
+  submitCode();
+});
+document.getElementById("switchUserBtn").addEventListener("click", () => {
+  identity = null;
+  try { localStorage.removeItem("tracker-identity"); } catch (e) {}
+  renderIdentity();
+  render();
+  showGate();
+});
 
+try { localStorage.removeItem("tracker-name"); } catch (e) {}
+renderIdentity();
+if (identity) hideGate(); else showGate();
 render();
 initSync();
 </script>
