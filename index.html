@@ -140,6 +140,10 @@
   .b-meta{color:var(--muted);font-size:.8rem;margin-top:5px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .b-meta .status-btn{margin-left:auto;margin-right:0}
   .lane-empty{color:var(--muted);font-size:.85rem;text-align:center;padding:10px 0}
+  .tgroup .gcount{color:var(--muted);font-weight:400;font-size:.88rem;white-space:nowrap}
+  .lane.wide{flex:2 0 436px;min-width:436px}
+  .lane-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
+  .lane-grid .bcard{margin-bottom:0}
   footer{color:var(--muted);font-size:.8rem;text-align:center;margin-top:26px}
 </style>
 </head>
@@ -204,6 +208,7 @@ let showNonWriting = false;
 let boardMode = "pieces";
 let boardCollege = "";
 let boardReqOnly = false;
+let openThemeGroups = new Set(); // theme-view accordion groups currently open (none = all collapsed by default)
 let sb = null;
 
 /* ---------- identity / access-code gate ---------- */
@@ -462,6 +467,16 @@ function byDueThenName(a, b){
   if (da !== db) return da < db ? -1 : 1;
   return a.s.name.localeCompare(b.s.name) || a.idx - b.idx;
 }
+function themeGroupHtml(gid, label, countText, innerHtml){
+  const open = openThemeGroups.has(gid);
+  return '<section class="card tgroup' + (open ? ' open' : '') + '">'
+    + '<div class="card-head"><button type="button" class="expand-btn" data-expand-theme="' + esc(gid) + '" aria-expanded="' + open + '">'
+    + '<span class="chev">▸</span>'
+    + '<span class="head-main"><span class="school-name">' + esc(label) + '</span></span>'
+    + '<span class="gcount">(' + esc(countText) + ')</span>'
+    + '</button></div>'
+    + '<div class="detail">' + (open ? innerHtml : '') + '</div></section>';
+}
 function renderTheme(){
   const app = document.getElementById("app");
   let h = '<div class="controls"><label><input type="checkbox" data-theme-toggle' + (showNonWriting ? ' checked' : '') + '> Show portfolios, videos, interviews &amp; recommendations</label></div>';
@@ -472,21 +487,18 @@ function renderTheme(){
     if (!entries.length) return;
     entries.sort(byDueThenName);
     const done = entries.filter(e => isPieceDone(pieceStatusOf(e.s, e.idx))).length;
-    h += '<h2 class="group">' + esc(label) + ' <span class="gcount">(' + entries.length + (entries.length === 1 ? ' piece' : ' pieces') + ' · ' + done + ' done)</span></h2>';
-    h += entries.map(e => themeCardHtml(e.s, e.p, e.idx)).join("");
+    h += themeGroupHtml('theme:' + tid, label, entries.length + (entries.length === 1 ? ' piece' : ' pieces') + ' · ' + done + ' done', entries.map(e => themeCardHtml(e.s, e.p, e.idx)).join(""));
   });
   if (showNonWriting){
     const entries = [];
     pending.forEach(s => s.pieces.forEach((p, idx) => { if (!p.theme) entries.push({s, p, idx}); }));
     entries.sort(byDueThenName);
     const done = entries.filter(e => isPieceDone(pieceStatusOf(e.s, e.idx))).length;
-    h += '<h2 class="group">Portfolios, videos, interviews &amp; recommendations <span class="gcount">(' + entries.length + ' pieces · ' + done + ' done)</span></h2>';
-    h += entries.map(e => themeCardHtml(e.s, e.p, e.idx)).join("");
+    h += themeGroupHtml('nonwriting', 'Portfolios, videos, interviews &amp; recommendations', entries.length + ' pieces · ' + done + ' done', entries.map(e => themeCardHtml(e.s, e.p, e.idx)).join(""));
   }
   const applied = SCHOOLS.filter(s => s.applied).sort(byEffortDesc);
   if (applied.length){
-    h += '<h2 class="group">Already submitted <span class="gcount">(' + applied.length + ')</span></h2>';
-    h += applied.map(cardHtml).join("");
+    h += themeGroupHtml('submitted', 'Already submitted', applied.length + (applied.length === 1 ? ' school' : ' schools'), applied.map(cardHtml).join(""));
   }
   app.innerHTML = h;
   renderSummary();
@@ -545,8 +557,10 @@ function renderBoard(){
     list.forEach(s => { laneCards[statusOf(s)].push(boardSchoolCard(s)); });
   }
   h += '<div class="board">' + lanes.map(st =>
-    '<div class="lane" data-lane="' + st + '"><h3>' + STATUS_LABEL[st] + ' <span class="gcount">' + laneCards[st].length + '</span></h3>'
-    + (laneCards[st].length ? laneCards[st].join("") : '<div class="lane-empty">Nothing here</div>')
+    '<div class="lane' + (st === 'not_started' ? ' wide' : '') + '" data-lane="' + st + '"><h3>' + STATUS_LABEL[st] + ' <span class="gcount">' + laneCards[st].length + '</span></h3>'
+    + (laneCards[st].length
+      ? (st === 'not_started' ? '<div class="lane-grid">' + laneCards[st].join("") + '</div>' : laneCards[st].join(""))
+      : '<div class="lane-empty">Nothing here</div>')
     + '</div>').join("") + '</div>';
   app.innerHTML = h;
   renderSummary();
@@ -748,6 +762,12 @@ document.getElementById("app").addEventListener("click", e => {
   if (expandBtn){
     const id = expandBtn.getAttribute("data-expand");
     if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+    render();
+  }
+  const themeBtn = e.target.closest("[data-expand-theme]");
+  if (themeBtn){
+    const gid = themeBtn.getAttribute("data-expand-theme");
+    if (openThemeGroups.has(gid)) openThemeGroups.delete(gid); else openThemeGroups.add(gid);
     render();
   }
 });
