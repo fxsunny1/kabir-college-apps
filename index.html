@@ -362,7 +362,7 @@ function groupsFor(view){
         }
         return byEffortDesc(a,b);
       });
-      return {title: tag === null ? "No tag" : tag, schools:list};
+      return {title: tag === null ? "No tag" : tagLabel(tag), schools:list};
     }).filter(g => g.schools.length);
   }
   // effort: one flat list
@@ -370,8 +370,10 @@ function groupsFor(view){
 }
 
 /* ---------- rendering ---------- */
+const TAG_LABEL = {"Unlikely":"Reach++"};
+function tagLabel(t){ return TAG_LABEL[t] || t; }
 function tagBadge(s){
-  if (s.tag) return '<span class="badge tag-' + esc(s.tag) + '">[' + esc(s.tag) + ']</span>';
+  if (s.tag) return '<span class="badge tag-' + esc(s.tag) + '">[' + esc(tagLabel(s.tag)) + ']</span>';
   return '<span class="badge tag-none">[??]</span>';
 }
 function artifactLabel(s){
